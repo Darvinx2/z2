@@ -4,7 +4,7 @@ services:
     container_name: filemanager_db
     environment:
       POSTGRES_USER: filemanager
-      POSTGRES_PASSWORD: filemanager
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
       POSTGRES_DB: filemanager
     ports:
       - "5433:5432"

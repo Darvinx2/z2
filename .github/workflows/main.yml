@@ -38,7 +38,9 @@ jobs:
         run: python -m compileall -q app
 
       - name: Build wheel and sdist
-        run: python -m build --outdir dist
+        run: |
+          rm -rf dist
+          python -m build --outdir dist
 
       # артефакт сборки передаётся в стадию развёртывания
       - name: Upload build artifact
@@ -101,15 +103,14 @@ jobs:
       - name: Prepare reports directory
         run: rm -rf reports/sast && mkdir -p reports/sast
 
-      # Semgrep ищет уязвимости в коде; --error роняет джобу на находках
-      # уровня ERROR (High/Critical)
+      # Без фильтра severity: --error прерывает джобу при любой находке,
+      # включая High/Critical.
       - name: Semgrep (code scan)
         run: |
           docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:latest \
             semgrep scan \
               --config p/python \
               --config p/secrets \
-              --severity ERROR \
               --error \
               --json-output reports/sast/semgrep.json \
               --metrics off \
@@ -144,6 +145,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # При act --bind dist может остаться в общем рабочем каталоге.
+      - name: Clear build artifact directory
+        run: rm -rf dist
+
       - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
@@ -152,7 +157,7 @@ jobs:
 
       # многоступенчатая сборка: финальный образ без инструментов сборки
       - name: Build Docker image
-        run: docker build -t "$IMAGE_NAME:$IMAGE_TAG" .
+        run: docker build --build-arg APP_SOURCE=artifact -t "$IMAGE_NAME:$IMAGE_TAG" .
 
       - name: Check image runs as non-root
         run: |

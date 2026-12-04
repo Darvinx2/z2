@@ -1,18 +1,23 @@
 # syntax=docker/dockerfile:1
 
-# --- Стадия 1: сборка зависимостей и колеса приложения -----------------------
-FROM python:3.13-slim AS builder
+# В CI используем wheel из Build; обычный docker build собирает его из исходников.
+ARG APP_SOURCE=source
 
+FROM python:3.13-slim AS source
 WORKDIR /build
-
 RUN pip install --no-cache-dir build==1.3.0
-
 COPY requirements.txt pyproject.toml ./
 COPY app ./app
+RUN python -m build --wheel --outdir /dist
 
-# зависимости ставятся в отдельный префикс, который копируется в финальный образ
+FROM python:3.13-slim AS artifact
+COPY dist/*.whl /dist/
+
+FROM ${APP_SOURCE} AS builder
+WORKDIR /build
+COPY requirements.txt ./
+# Устанавливаем готовый wheel, без повторной сборки в режиме artifact.
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt \
-    && python -m build --wheel --outdir /dist \
     && pip install --no-cache-dir --prefix=/install --no-deps /dist/*.whl
 
 # --- Стадия 2: минимальный рантайм -------------------------------------------

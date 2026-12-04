@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True, future=True)
+engine = create_engine(settings.require_database_url(), pool_pre_ping=True, future=True)
 SessionFactory = sessionmaker(bind=engine, expire_on_commit=False)
 
 

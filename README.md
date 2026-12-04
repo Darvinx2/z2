@@ -41,6 +41,9 @@ pip install -r requirements.txt
 
 # 2. Настройки
 cp .env.example .env
+# Заполните POSTGRES_PASSWORD и DATABASE_URL в .env своим паролем.
+# Формат DATABASE_URL указан в .env.example; специальные символы пароля
+# в URL нужно кодировать (например, @ -> %40).
 
 # 3. База данных PostgreSQL
 docker compose up -d
@@ -98,11 +101,11 @@ Docker-контейнеры. Тестовое приложение конвей�
 | Изоляция: все шаги в Docker-контейнерах | act запускает каждую джобу в контейнере `catthehacker/ubuntu:act-latest`; SAST-сканеры и smoke-тест — отдельные контейнеры |
 | Стадия Build | джоба `build`: `compileall` + сборка wheel/sdist |
 | Стадия Test с отчётом JUnit/Cobertura | джоба `test`: `pytest --junitxml` + `--cov-report=xml` (Cobertura) |
-| Стадия SAST, падение на High/Critical | джоба `sast`: Semgrep (`--severity ERROR --error`) и Trivy (`--severity HIGH,CRITICAL --exit-code 1`) |
+| Стадия SAST, падение на High/Critical | джоба `sast`: Semgrep (`--error`, все уровни серьёзности) и Trivy (`--severity HIGH,CRITICAL --exit-code 1`) |
 | Стадия Local Deploy | джоба `deploy`: сборка образа, запуск с `-p 8080:8080`, smoke-тест `/health` |
-| Dockerfile: multi-stage, непривилегированный пользователь | `Dockerfile`: стадии `builder` и `runtime`, пользователь `appuser` (uid 10001) |
+| Dockerfile: multi-stage, непривилегированный пользователь | `Dockerfile`: выбор `source`/`artifact`, стадии `builder` и `runtime`, пользователь `appuser` (uid 10001) |
 | Явные стадии, артефакты, кэш | `stages` выражены через `needs`; `actions/upload-artifact` для wheel, отчётов и образа; `actions/cache` для `~/.cache/pip` |
-| Секреты вне кода | `DATABASE_URL` берётся из `${{ secrets.DATABASE_URL }}`, локально — из файла `.secrets` (в репозиторий не попадает) |
+| Секреты вне кода | `DATABASE_URL` берётся из `${{ secrets.DATABASE_URL }}`, локально — из файла `.secrets`; пароль PostgreSQL — из `.env` (оба файла исключены из Git) |
 
 ## Запуск конвейера локально
 
@@ -113,6 +116,14 @@ make ci                   # весь конвейер
 make test                 # отдельная стадия (build / test / sast / deploy)
 make jobs                 # список джоб
 ```
+
+Для этого конвейера PostgreSQL не требуется: unit-тесты и HTTP smoke-тест
+не обращаются к БД. Пустой `DATABASE_URL` в `.secrets` допустим для CI;
+для консольного файлового менеджера и миграций он обязателен. Приложение
+завершается с понятной ошибкой, если URL не настроен.
+
+Если PostgreSQL уже создан со старым паролем, изменение `.env` не меняет
+пароль внутри существующего тома: обновите его в БД отдельно.
 
 `make` — обёртка над act. Образ раннера задан в `.actrc`, а флаги
 `--artifact-server-path` (локальный сервер артефактов) и `--secret-file`
@@ -136,23 +147,31 @@ build ──┬── test ──┬── deploy
 
 1. **build** — установка зависимостей (с кэшем pip), компиляция исходников,
    сборка wheel и sdist; `dist/` выгружается как артефакт.
-2. **test** — модульные тесты `pytest` (39 тестов: пути и path traversal,
+2. **test** — модульные тесты `pytest` (пути и path traversal,
    JSON/XML и XXE, ZIP-бомбы и zip slip, атомарная запись, хеширование
-   паролей, форматирование). Отчёты `reports/junit.xml` (JUnit) и
-   `reports/coverage.xml` (Cobertura) выгружаются как артефакт.
+   паролей, форматирование, конфигурация). Отчёты `reports/test/junit.xml` (JUnit) и
+   `reports/test/coverage.xml` (Cobertura) выгружаются как артефакт.
 3. **sast** — Semgrep (наборы правил `p/python`, `p/secrets`) и Trivy
-   (зависимости, секреты, конфигурация Dockerfile). Любая находка уровня
-   High/Critical завершает джобу с ненулевым кодом и останавливает конвейер.
-4. **deploy** — многоступенчатая сборка Docker-образа, проверка, что контейнер
+   (зависимости, секреты, конфигурация Dockerfile). Semgrep останавливает
+   конвейер при любой находке, Trivy — при High/Critical.
+4. **deploy** — скачивание wheel из стадии Build и установка именно этого
+   артефакта в Docker-образ (`--build-arg APP_SOURCE=artifact`), проверка, что контейнер
    работает не от root, запуск с пробросом порта 8080 и smoke-тест эндпоинта
    `/health` (`app/health.py`), сохранение образа (`docker save`) как артефакта.
+   Smoke-тест проверяет HTTP-сервер состояния, а не файловые операции и БД.
+   После проверки контейнер удаляется, сохранённый образ можно запустить вручную.
 
 ## Локальный образ приложения
+
+Для консольного запуска задайте в `.secrets` настоящий `DATABASE_URL`.
+При подключении из контейнера к PostgreSQL на Mac используйте
+`host.docker.internal:5433`. Предварительно запустите БД и примените миграции.
+Обычная сборка ниже создаёт wheel из исходников; CI использует скачанный wheel.
 
 ```bash
 docker build -t secure-file-manager:latest .
 docker run --rm -it -v "$PWD/storage:/data" \
-  -e DATABASE_URL=postgresql+psycopg://filemanager:filemanager@host.docker.internal:5433/filemanager \
+  --env-file .secrets \
   secure-file-manager:latest            # консольный файловый менеджер
 
 docker run -d -p 8080:8080 secure-file-manager:latest python -m app.health

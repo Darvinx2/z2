@@ -20,6 +20,11 @@ class Settings:
     max_unpacked_size: int
     max_archive_entries: int
 
+    def require_database_url(self) -> str:
+        if not self.database_url:
+            raise ValueError("Задайте DATABASE_URL в окружении или локальном .env")
+        return self.database_url
+
 
 def _int_env(name: str, default: int) -> int:
     raw = os.getenv(name)
@@ -40,10 +45,7 @@ def load_settings() -> Settings:
     storage_root.mkdir(parents=True, exist_ok=True)
 
     return Settings(
-        database_url=os.getenv(
-            "DATABASE_URL",
-            "postgresql+psycopg://filemanager:filemanager@localhost:5433/filemanager",
-        ),
+        database_url=os.getenv("DATABASE_URL", "").strip(),
         storage_root=storage_root,
         max_unpacked_size=_int_env("MAX_UNPACKED_SIZE", 100 * 1024 * 1024),
         max_archive_entries=_int_env("MAX_ARCHIVE_ENTRIES", 1000),
