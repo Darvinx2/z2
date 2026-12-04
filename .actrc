@@ -2,3 +2,6 @@
 # Флаги --artifact-server-path и --secret-file act не разрешает задавать
 # в проектном .actrc, они передаются в командной строке (см. Makefile).
 -P ubuntu-latest=catthehacker/ubuntu:act-latest
+
+# Использовать уже загруженный образ раннера.
+--pull=false
